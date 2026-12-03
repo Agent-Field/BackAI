@@ -14,12 +14,12 @@
   "dependencies": {
     "@astrojs/mdx": "^7.0.2",
     "@astrojs/react": "^6.0.6",
-    "@astrojs/starlight": "^0.42.8",
+    "@astrojs/starlight": "^0.43.2",
     "@scalar/api-reference-react": "^0.9.53",
-    "astro": "^7.4.4",
+    "astro": "^7.4.13",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
