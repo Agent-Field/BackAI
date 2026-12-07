@@ -80,5 +80,7 @@ case "browserbase":
   minutes. Timeouts: 30s navigate, 10s other verbs.
 - `navigate` returns the main-document HTTP status when CDP surfaces it
   (`chromedp.RunResponse`); `data:` URLs and cached pages report 0.
-- The driver dials with `chromedp.NoModifyURL` — required for hosted
-  providers whose connect URLs carry auth in the query string.
+- The driver dials the endpoint as given for hosted providers whose connect
+  URLs carry auth in the query string: chromedp (v0.24.2+) probes
+  `/json/version` only for a bare debugging-port address and uses any
+  address with a query or another path as it is.
