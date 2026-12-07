@@ -322,11 +322,14 @@ func (d *Driver) connect(ctx context.Context, sessionID string, s *session, time
 		}
 	}
 
-	// NoModifyURL is load-bearing: hosted providers (Steel, Browserbase,
-	// Browserless cloud) hand out the exact browser endpoint with auth
-	// baked into the query string; chromedp's default /json/version
-	// probe-and-rewrite breaks those connections.
-	allocCtx, cancelAlloc := remote.NewAllocator(context.Background(), wsURL, remote.NoModifyURL)
+	// Hosted providers (Steel, Browserbase, Browserless cloud) hand out the
+	// exact browser endpoint with auth baked into the query string, so it
+	// must be dialed as given. Since chromedp v0.24.2 the allocator does
+	// that on its own: it probes /json/version only for a bare
+	// debugging-port address (no query, path "", "/", "/json" or
+	// "/json/version"), and uses any other address as it is. This replaces
+	// the removed remote.NoModifyURL option.
+	allocCtx, cancelAlloc := remote.NewAllocator(context.Background(), wsURL)
 	taskCtx, cancelTask := chromedp.NewContext(allocCtx)
 	cancelAll := func() {
 		cancelTask()

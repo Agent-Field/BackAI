@@ -3,11 +3,13 @@
 package cdpdriver
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,6 +24,12 @@ import (
 // 4. When the endpoint is dialed but unreachable, the verb fails AND the
 //    provider cleanup fires exactly once (no leaked provider sessions);
 //    a subsequent verb retries Endpoint (the session was dropped).
+// 5. A hosted-provider endpoint (auth token in the query string) is dialed
+//    exactly as given: the browser service sees the original path and
+//    query on its first request, and no /json/version discovery request
+//    is sent to it.
+// 6. A failed dial never leaks the endpoint's query (the token) into the
+//    error returned to the caller.
 
 func TestCheckEndpointBlocksPrivateRanges(t *testing.T) {
 	t.Parallel()
@@ -135,5 +143,70 @@ func TestDialFailureFiresCleanupOnceAndRetriesEndpoint(t *testing.T) {
 	}
 	if got := cleanups.Load(); got != 2 {
 		t.Errorf("cleanup fired %d times, want 2 (once per failed connect)", got)
+	}
+}
+
+// TestHostedEndpointDialedAsGivenAndTokenNotLeaked covers contract items 5
+// and 6: a provider URL with a token in the query is dialed untouched, and
+// a failed dial does not echo the token back in the error.
+func TestHostedEndpointDialedAsGivenAndTokenNotLeaked(t *testing.T) {
+	t.Parallel()
+
+	// A TCP listener that records the request line of every connection
+	// and then closes it, so the websocket handshake fails without a
+	// real browser.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var (
+		mu       sync.Mutex
+		requests []string
+		served   = make(chan struct{})
+	)
+	go func() {
+		defer close(served)
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+			line, _ := bufio.NewReader(c).ReadString('\n')
+			mu.Lock()
+			requests = append(requests, strings.TrimSpace(line))
+			mu.Unlock()
+			c.Close()
+		}
+	}()
+
+	const secret = "s3cr3t-token"
+	d := New(Options{
+		AllowPrivate:    true,
+		NavigateTimeout: 5 * time.Second,
+		Endpoint: func(context.Context, string) (string, func(), error) {
+			return fmt.Sprintf("ws://%s/?token=%s&sessionId=abc", ln.Addr(), secret), nil, nil
+		},
+	})
+	_, err = d.Navigate(context.Background(), "sess-hosted", "https://example.com")
+	d.Close()
+	if err == nil {
+		t.Fatal("Navigate succeeded against a listener that is not a browser")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("dial error leaks the endpoint token: %v", err)
+	}
+
+	ln.Close()
+	<-served
+	mu.Lock()
+	got := append([]string(nil), requests...)
+	mu.Unlock()
+	if len(got) != 1 {
+		t.Fatalf("browser service saw %d requests %q, want exactly 1 (no discovery probe)", len(got), got)
+	}
+	if want := "GET /?token=" + secret + "&sessionId=abc HTTP/1.1"; got[0] != want {
+		t.Errorf("first request = %q, want %q", got[0], want)
 	}
 }
